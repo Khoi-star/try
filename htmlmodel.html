@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Viewer - Butterfly Export (Không Kiếm)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      overflow: hidden;
+      background: radial-gradient(circle at center, #262b38 0%, #11141c 100%);
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #f1f5f9;
+    }
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 10;
+      background: rgba(15, 23, 42, 0.8);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 12px 16px;
+      max-width: 340px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    #hud h1 { font-size: 15px; margin-bottom: 6px; color: #38bdf8; }
+    #status { color: #cbd5e1; margin-bottom: 8px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: #0369a1; }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <h1>Butterfly Export - 3D Viewer</h1>
+    <div id="status">Đang tải model FBX và texture...</div>
+    <div class="controls">
+      <button id="toggleAnimBtn" class="secondary">Tạm dừng / Phát Anim</button>
+      <button id="resetCamBtn" class="secondary">Đặt lại góc nhìn</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+    const statusEl = document.getElementById('status');
+
+    // 1. Khởi tạo Scene, Camera, Renderer
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+    camera.position.set(0, 120, 260);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 90, 0);
+
+    // 2. Ánh sáng
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
+    hemiLight.position.set(0, 300, 0);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    dirLight.position.set(120, 240, 180);
+    scene.add(dirLight);
+
+    const backLight = new THREE.DirectionalLight(0x93c5fd, 0.7);
+    backLight.position.set(-120, 150, -180);
+    scene.add(backLight);
+
+    // Sàn lưới tham chiếu
+    const grid = new THREE.GridHelper(300, 30, 0x475569, 0x1e293b);
+    scene.add(grid);
+
+    // 3. Nạp sẵn các texture
+    const texLoader = new THREE.TextureLoader();
+    function loadTex(filename, isColor = true) {
+      const tex = texLoader.load(filename);
+      tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      return tex;
+    }
+
+    const textures = {
+      body: loadTex('Body.png', true),
+      face: loadTex('64600_DaoFengBaoBei_Face_D_Show.png', true),
+      eyes: loadTex('64600_DaoFengBaoBei_Eyes_D_Show.png', true),
+      eyesMask: loadTex('64600_DaoFengBaoBei_EyesMask_Show.png', false),
+      hairD: loadTex('1161_JingKe_Hair_D_ShowLow.png', true),
+      hairN: loadTex('64600_DaoFengBaoBei_Hair_N_Show.png', false),
+      yifuD: loadTex('64600_DaoFengBaoBei_YiFu_D_Show.png', true),
+      yifuN: loadTex('64600_DaoFengBaoBei_YiFu_N_Show.png', false)
+    };
+
+    // Hàm chọn texture phù hợp dựa trên tên mesh/material
+    function applyCustomMaterial(mesh) {
+      const name = (mesh.name || '').toLowerCase();
+      const oldMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+      const newMats = oldMats.map((m) => {
+        const mName = ((m && m.name) || '').toLowerCase();
+        const key = name + ' ' + mName;
+
+        let map = null;
+        let normalMap = null;
+        let transparent = false;
+        let alphaMap = null;
+
+        if (key.includes('eyesmask')) {
+          map = textures.eyes;
+          alphaMap = textures.eyesMask;
+          transparent = true;
+        } else if (key.includes('eye')) {
+          map = textures.eyes;
+        } else if (key.includes('face')) {
+          map = textures.face;
+        } else if (key.includes('hair')) {
+          map = textures.hairD;
+          normalMap = textures.hairN;
+        } else if (key.includes('yifu')) {
+          map = textures.yifuD;
+          normalMap = textures.yifuN;
+        } else if (key.includes('body')) {
+          map = textures.body;
+        }
+
+        return new THREE.MeshStandardMaterial({
+          map: map || (m && m.map) || null,
+          normalMap: normalMap,
+          alphaMap: alphaMap,
+          transparent: transparent,
+          alphaTest: transparent ? 0.1 : 0,
+          roughness: 0.75,
+          metalness: 0.05,
+          side: THREE.DoubleSide
+        });
+      });
+
+      mesh.material = Array.isArray(mesh.material) ? newMats : newMats[0];
+    }
+
+    // 4. Tải FBX và loại bỏ kiếm
+    let mixer = null;
+    let action = null;
+    const loader = new FBXLoader();
+
+    loader.load(
+      'Butterfly export.fbx',
+      (fbx) => {
+        const toRemove = [];
+
+        fbx.traverse((child) => {
+          const n = (child.name || '').toLowerCase();
+
+          // Kiểm tra tất cả node/mesh liên quan đến kiếm (Weapon)
+          if (n.includes('weapon')) {
+            child.visible = false;
+            toRemove.push(child);
+            return;
+          }
+
+          if (child.isMesh) {
+            applyCustomMaterial(child);
+            child.castShadow = true;
+            child.receiveShadow = true;
+          }
+        });
+
+        // Xóa hẳn các object kiếm khỏi cây phân cấp của model
+        toRemove.forEach((obj) => {
+          if (obj.parent) obj.parent.remove(obj);
+          if (obj.geometry) obj.geometry.dispose();
+        });
+
+        // Tự động căn giữa và chuẩn hóa kích thước model
+        const box = new THREE.Box3().setFromObject(fbx);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+
+        const maxDim = Math.max(size.x, size.y, size.z);
+        const scale = maxDim > 0 ? 180 / maxDim : 1;
+        fbx.scale.setScalar(scale);
+
+        fbx.position.x = -center.x * scale;
+        fbx.position.y = -box.min.y * scale;
+        fbx.position.z = -center.z * scale;
+
+        scene.add(fbx);
+
+        // Chạy animation nếu có trong FBX
+        if (fbx.animations && fbx.animations.length > 0) {
+          mixer = new THREE.AnimationMixer(fbx);
+          action = mixer.clipAction(fbx.animations[0]);
+          action.play();
+        }
+
+        statusEl.textContent = `Đã tải xong model (đã loại bỏ ${toRemove.length} thành phần kiếm).`;
+      },
+      (xhr) => {
+        if (xhr.total > 0) {
+          const pct = Math.round((xhr.loaded / xhr.total) * 100);
+          statusEl.textContent = `Đang tải model: ${pct}%`;
+        }
+      },
+      (err) => {
+        console.error(err);
+        statusEl.textContent = 'Lỗi tải file! Hãy mở bằng Local Server (Live Server / http.server) và kiểm tra tên file.';
+      }
+    );
+
+    // Nút điều khiển
+    document.getElementById('toggleAnimBtn').addEventListener('click', () => {
+      if (action) action.paused = !action.paused;
+    });
+
+    document.getElementById('resetCamBtn').addEventListener('click', () => {
+      camera.position.set(0, 120, 260);
+      controls.target.set(0, 90, 0);
+      controls.update();
+    });
+
+    // Vòng lặp render
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      if (mixer) mixer.update(delta);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
